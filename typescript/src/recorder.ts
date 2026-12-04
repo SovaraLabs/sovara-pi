@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import * as sovara from "@sovara/sdk";
 import {
   closeRecording,
   exportRecording,
@@ -21,6 +22,14 @@ import type { Config } from "./config.ts";
 import { bounded } from "./connection.ts";
 import { conversation, output, text } from "./convert.ts";
 import { cleanMessages, referenceMessage } from "./lessons.ts";
+
+/**
+ * Ends the recording's turn with the agent's answer; @sovara/sdk 0.13 added it. With an older
+ * SDK the server ends the turn when the recording closes, without the answer.
+ */
+const endTurn = (sovara as {
+  endTurn?: (turnOutput?: string, options?: { step?: Step | string }) => Promise<void>;
+}).endTurn;
 
 export interface Model {
   id: string;
@@ -68,6 +77,8 @@ export class Recorder {
   private readonly exportErrors: unknown[] = [];
   private turnInput: string | null = null;
   private finalOutput = "";
+  /** The model step that produced `finalOutput`. */
+  private answerStep?: Step;
   private turnSignal?: AbortSignal;
 
   constructor(
@@ -105,6 +116,7 @@ export class Recorder {
     this.turnSignal = signal;
     this.turnInput = traceInput;
     this.finalOutput = "";
+    this.answerStep = undefined;
     this.prepared = undefined;
     const opening = this.parent
       ? openRecording({
@@ -213,6 +225,7 @@ export class Recorder {
   async endGeneration(message: AssistantMessage, signal?: AbortSignal): Promise<void> {
     this.finalOutput = text(message.content);
     const current = this.generation;
+    this.answerStep = current?.step;
     if (!current) return;
     this.generation = undefined;
     this.turnSignal = signal ?? this.turnSignal;
@@ -314,10 +327,20 @@ export class Recorder {
     this.turnSignal = undefined;
     const traceInput = this.turnInput;
     const traceOutput = this.finalOutput;
+    const answerStep = this.answerStep;
+    this.answerStep = undefined;
     const work = async () => {
       await Promise.all(
         pending.map((step) => this.attemptExport(() => step.cancel(reason))),
       );
+      if (endTurn)
+        await this.attemptExport(() =>
+          resumeRecording(
+            handle,
+            () => endTurn(traceOutput || undefined, answerStep ? { step: answerStep } : {}),
+            { fetch: this.fetch },
+          ),
+        );
       if (traceInput !== null) {
         const client = new SovaraClient({
           projectName: this.config.projectName,

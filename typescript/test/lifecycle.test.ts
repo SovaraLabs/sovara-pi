@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import * as sovara from "@sovara/sdk";
 import { test } from "vitest";
 import extension from "../src/index.ts";
 import { fixtureServer } from "./helpers.ts";
@@ -217,6 +218,26 @@ test("a turn records the model call, its lessons, a tool, and the trace's latest
     });
     assert.equal(h.backend.calls.at(-1)!.path, "/exec/traces/trace-1/complete");
     assert.equal(h.statuses.at(-1), "sovara: turn export acknowledged");
+  } finally {
+    await h.close();
+  }
+});
+
+test.skipIf(!("endTurn" in sovara))("a turn ends with the agent's answer and the step that gave it", async () => {
+  const h = await harness();
+  try {
+    await h.start();
+    await h.prompt("Fix the build");
+    await h.emit("context_with_system", { messages: [{ role: "user", content: "Fix the build", timestamp: 1 }] });
+    await h.emit("before_provider_request", { payload: {} });
+    await h.emit("message_end", answer());
+    await h.emit("agent_settled");
+
+    const [llm] = h.backend.to("/steps");
+    const [end] = h.backend.to("/turns/turn-1/end");
+    assert.deepEqual(end!.body, { turn_output: "answer", step_uuid: llm!.body.step_uuid });
+    const paths = h.backend.calls.map((call) => call.path);
+    assert.ok(paths.indexOf(end!.path) < paths.indexOf("/exec/traces/trace-1/complete"));
   } finally {
     await h.close();
   }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- End each turn with Pi's answer and the model step that gave it, so Sovara can judge finished turns. Needs `@sovara/sdk` 0.13 or newer; with older SDKs the turn ends when its recording closes, without the answer.
 - Move the extension into its own repository and record through `@sovara/sdk`: model calls, tools and MCP calls, and compaction and branch summaries become typed steps, and lessons are applied to the model step that received them.
 - Require Node.js 24.22.1 or newer and a compatible Sovara server.
 - Pass subagents a recording handle through an owner-only file that is removed when the turn ends, not through the environment; a parent and subagent on different extension versions are rejected with an update message.
