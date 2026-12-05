@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConfigError, loadConfig, type Config } from "./config.ts";
-import { summaryOutput, text } from "./convert.ts";
+import { summaryOutput, text, traceName } from "./convert.ts";
 import {
   connectionDetails,
   explainError,
@@ -208,6 +208,11 @@ export default function sovara(
       lastError = undefined;
       const prompt =
         event.messageType === "user" ? event.prompt : event.message.content;
+      recorder!.traceName = traceName(
+        ctx.sessionManager.getSessionName(),
+        ctx.sessionManager.getEntries(),
+        text(prompt),
+      );
       await recorder!.start(text(prompt), ctx.signal);
       connection = "connected";
       const handleFile = writeHandleFile(recorder!.handle!);

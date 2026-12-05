@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { test } from "vitest";
-import { conversation, output } from "../src/convert.ts";
+import { conversation, output, traceName } from "../src/convert.ts";
 import { referenceMessage } from "../src/lessons.ts";
 
 const tool = (name: string) => ({
@@ -128,4 +128,19 @@ test("assistant output carries the stop reason and normalized usage", () => {
       usage: { input_tokens: 5, output_tokens: 3, cache_read_tokens: 1, cache_write_tokens: 0 },
     },
   );
+});
+
+test("a trace is named after the session, else its first user message, on one shortened line", () => {
+  const entries = [
+    { type: "custom" },
+    { type: "message", message: { role: "user", content: [{ type: "text", text: "Refund\n order 4821" }], timestamp: 1 } },
+    { type: "message", message: { role: "user", content: "Later turn", timestamp: 2 } },
+  ] as { type: string; message?: AgentMessage }[];
+  assert.equal(traceName(undefined, entries, "Later turn"), "Refund order 4821");
+  assert.equal(traceName("Support: Dana", entries, "Later turn"), "Support: Dana");
+  assert.equal(traceName(undefined, [], "First turn"), "First turn");
+  assert.equal(traceName(undefined, [], "  "), "Pi session");
+  const long = traceName(undefined, [], "word ".repeat(40));
+  assert.equal(long.length, 80);
+  assert.ok(long.endsWith("…"));
 });

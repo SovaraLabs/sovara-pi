@@ -92,6 +92,7 @@ async function harness(parent?: (url: string) => string) {
     sessionManager: {
       getEntries: () => entries,
       getSessionId: () => sessionId,
+      getSessionName: () => undefined,
       getHeader: () => ({}),
     },
   };
@@ -162,7 +163,7 @@ test("a turn records the model call, its lessons, a tool, and the trace's latest
     await h.prompt("Fix the build");
     const open = h.backend.to("/exec/traces")[0]!;
     assert.equal(open.body.trace_id, "pi:session-1");
-    assert.equal(open.body.name, "Pi session");
+    assert.equal(open.body.name, "Fix the build");
     assert.equal(open.headers["x-sovara-agent-token"], "agent-secret");
     assert.equal(h.backend.to("/turns")[0]!.body.turn_input, "Fix the build");
 
@@ -537,7 +538,7 @@ test("a server down at session start is retried on later prompts without blockin
     // Once the server is back, the next prompt records without a reload.
     h.backend.down(false);
     await h.prompt("second");
-    assert.equal(h.backend.to("/exec/traces").at(-1)?.body.name, "Pi session");
+    assert.equal(h.backend.to("/exec/traces").at(-1)?.body.name, "second");
     assert.equal(h.backend.to("/turns").at(-1)?.body.turn_input, "second");
     await h.command("sovara");
     assert.match(h.notifications.at(-1)!, /Connection: connected/);

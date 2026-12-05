@@ -80,6 +80,8 @@ export class Recorder {
   /** The model step that produced `finalOutput`. */
   private answerStep?: Step;
   private turnSignal?: AbortSignal;
+  /** The top-level trace's name, sent with every turn's recording. */
+  traceName = "Pi session";
 
   constructor(
     readonly config: Config,
@@ -126,7 +128,7 @@ export class Recorder {
         })
       : openRecording({
           projectName: this.config.projectName,
-          name: "Pi session",
+          name: this.traceName,
           traceId: `pi:${this.sessionId}`,
           url: this.config.execUrl,
           agentToken: this.config.agentToken,
