@@ -37,7 +37,7 @@ const answer = (text: string) =>
   }) as Parameters<Recorder["endGeneration"]>[0];
 
 test.skipIf(!available)(
-  "a real Sovara server stores the session's turns, steps and applied lessons",
+  "a real Sovara server stores one turn per prompt, with its answer, steps and applied lessons",
   { timeout: 60_000 },
   async () => {
     const python =
@@ -119,6 +119,31 @@ test.skipIf(!available)(
         .filter((row: any) => row.applied_lessons.length)
         .map((row: any) => row.step_uuid);
       assert.deepEqual(applied.sort(), [recording.steps[0].step_uuid, recording.steps[2].step_uuid].sort());
+
+      // One ended turn per prompt, holding its answer and the model step that produced it.
+      assert.ok(Array.isArray(recording.turns), "GET /e2e/recordings must return turns (sovara#2035)");
+      assert.deepEqual(
+        recording.turns.map((turn: any) => [
+          turn.turn_input,
+          turn.turn_output,
+          turn.turn_output_step_uuid,
+          turn.ended_at !== null,
+        ]),
+        [
+          ["First turn", "Synthetic answer", recording.steps[0].step_uuid, true],
+          ["Second turn", "Retried answer", recording.steps[3].step_uuid, true],
+        ],
+      );
+      const [firstTurn, secondTurn] = recording.turns.map((turn: any) => turn.turn_id);
+      assert.deepEqual(
+        recording.steps.map((step: any) => step.turn_id),
+        [firstTurn, firstTurn, secondTurn, secondTurn],
+      );
+      // Each prompt's recording closed.
+      assert.deepEqual(
+        recording.recordings.map((row: any) => row.status),
+        ["completed", "completed"],
+      );
     } finally {
       if (child.exitCode === null && child.signalCode === null) {
         child.kill();

@@ -193,9 +193,12 @@ test("real Pi records the run and injects retrieved lessons into each model call
     assert.equal(body.execution.injected_retrieval_id, "retrieval-1");
     assert.match(JSON.stringify(body.execution.input), /Use a deterministic clock/);
   }
-  assert.equal(
-    calls.to("/exec/log-fields")[0]!.body.payload.trace_output,
-    "Finished with deterministic tests.",
-  );
+  // The turn ends with the final answer and the model step that produced it.
+  const [end] = calls.to("/end");
+  assert.deepEqual(end!.body, {
+    turn_output: "Finished with deterministic tests.",
+    step_uuid: steps[2].step_uuid,
+  });
+  assert.equal(calls.to("/exec/log-fields").length, 0);
   assert.ok(calls.to("/complete").length >= 1);
 });

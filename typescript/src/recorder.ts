@@ -2,12 +2,11 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
   closeRecording,
+  endTurn,
   exportRecording,
-  getTraceId,
   openRecording,
   recordStep,
   resumeRecording,
-  SovaraClient,
   startStep,
   startTurn,
   type Call,
@@ -66,8 +65,9 @@ export class Recorder {
   private prepared?: { call: Call; input: AgentMessage[]; lessons: boolean };
   private readonly tools = new Map<string, Step>();
   private readonly exportErrors: unknown[] = [];
-  private turnInput: string | null = null;
+  /** The turn's latest answer and the model step that produced it. */
   private finalOutput = "";
+  private outputStep?: Step;
   private turnSignal?: AbortSignal;
 
   constructor(
@@ -95,16 +95,13 @@ export class Recorder {
     }
   }
 
-  /**
-   * Open a recording and start its turn. `traceInput` becomes the trace's latest input when
-   * the recording closes; null leaves the trace's input and output unchanged.
-   */
-  async start(input: string, signal?: AbortSignal, traceInput: string | null = input): Promise<void> {
+  /** Open a recording and start its turn. */
+  async start(input: string, signal?: AbortSignal): Promise<void> {
     if (this.handle) await this.close("Superseded");
     signal?.throwIfAborted();
     this.turnSignal = signal;
-    this.turnInput = traceInput;
     this.finalOutput = "";
+    this.outputStep = undefined;
     this.prepared = undefined;
     const opening = this.parent
       ? openRecording({
@@ -213,6 +210,7 @@ export class Recorder {
   async endGeneration(message: AssistantMessage, signal?: AbortSignal): Promise<void> {
     this.finalOutput = text(message.content);
     const current = this.generation;
+    this.outputStep = current?.step;
     if (!current) return;
     this.generation = undefined;
     this.turnSignal = signal ?? this.turnSignal;
@@ -269,7 +267,7 @@ export class Recorder {
 
   /**
    * Record a compaction or branch summary, in the active turn or in a short recording of
-   * its own that leaves the trace's latest input and output unchanged.
+   * its own whose turn has no output.
    */
   async summary(
     kind: string,
@@ -281,7 +279,7 @@ export class Recorder {
   ): Promise<void> {
     const ownsTurn = !this.handle;
     try {
-      if (ownsTurn) await this.start(kind, signal, null);
+      if (ownsTurn) await this.start(kind, signal);
       const call: Call = {
         kind: "llm",
         provider: model?.provider ?? null,
@@ -298,7 +296,10 @@ export class Recorder {
     }
   }
 
-  /** End pending steps, write the trace's latest input and output, and close the recording. */
+  /**
+   * End pending steps, end the turn with the final answer and the model step that produced
+   * it, and close the recording.
+   */
   async close(reason = "Interrupted"): Promise<void> {
     const handle = this.handle;
     if (!handle) return;
@@ -312,27 +313,19 @@ export class Recorder {
     this.prepared = undefined;
     const signal = this.turnSignal;
     this.turnSignal = undefined;
-    const traceInput = this.turnInput;
-    const traceOutput = this.finalOutput;
+    // A reply without text is no answer: the turn ends without output or output step.
+    const turnOutput = this.finalOutput || undefined;
+    const step = turnOutput === undefined ? undefined : this.outputStep;
+    this.finalOutput = "";
+    this.outputStep = undefined;
     const work = async () => {
       await Promise.all(
         pending.map((step) => this.attemptExport(() => step.cancel(reason))),
       );
-      if (traceInput !== null) {
-        const client = new SovaraClient({
-          projectName: this.config.projectName,
-          url: this.config.execUrl,
-          agentToken: this.config.agentToken,
-          fetch: this.fetch,
-        });
-        await this.attemptExport(() =>
-          resumeRecording(
-            handle,
-            () => client.log({ traceId: getTraceId()!, traceInput, traceOutput }),
-            { fetch: this.fetch },
-          ),
-        );
-      }
+      // The SDK sends the end after this process's step reports for the turn.
+      await this.attemptExport(() =>
+        resumeRecording(handle, () => endTurn(turnOutput, { step }), { fetch: this.fetch }),
+      );
       await this.attemptExport(() => closeRecording(handle, { fetch: this.fetch }));
     };
     // One budget for the whole close, shortened to one second on cancellation.

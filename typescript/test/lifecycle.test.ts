@@ -154,7 +154,7 @@ test("project changes apply to new sessions while resume keeps its binding", asy
   }
 });
 
-test("a turn records the model call, its lessons, a tool, and the trace's latest input and output", async () => {
+test("a turn records the model call, its lessons, a tool, and ends with its answer", async () => {
   const h = await harness();
   try {
     await h.start();
@@ -210,12 +210,19 @@ test("a turn records the model call, its lessons, a tool, and the trace's latest
     assert.equal(llmEnd!.body.execution.injected_retrieval_id, "retrieval-1");
     assert.match(JSON.stringify(llmEnd!.body.execution.input), /Use a deterministic clock/);
     assert.equal(toolEnd!.body.outcome.status, "success");
-    assert.deepEqual(h.backend.to("/exec/log-fields")[0]!.body.payload, {
-      trace_id: "trace-1",
-      trace_input: "Fix the build",
-      trace_output: "answer",
+    // The turn ends after its steps, with the answer and the model step that produced it;
+    // the trace's own input and output are left alone.
+    const paths = h.backend.calls.map((call) => call.path);
+    assert.deepEqual(paths.slice(-2), [
+      "/exec/traces/trace-1/turns/turn-1/end",
+      "/exec/traces/trace-1/complete",
+    ]);
+    assert.ok(paths.lastIndexOf("/exec/traces/trace-1/turns/turn-1/end") > paths.lastIndexOf(toolEnd!.path));
+    assert.deepEqual(h.backend.to("/end")[0]!.body, {
+      turn_output: "answer",
+      step_uuid: llm!.body.step_uuid,
     });
-    assert.equal(h.backend.calls.at(-1)!.path, "/exec/traces/trace-1/complete");
+    assert.equal(h.backend.to("/exec/log-fields").length, 0);
     assert.equal(h.statuses.at(-1), "sovara: turn export acknowledged");
   } finally {
     await h.close();
@@ -243,6 +250,43 @@ test("model calls without lessons, retries, failures and aborts end their steps"
     assert.deepEqual(outcomes[1]!.outcome.error, { type: "ProviderError", message: "overloaded" });
     assert.equal(outcomes[2]!.outcome.reason, "Aborted");
     assert.ok(outcomes.every((body) => body.execution === null));
+    // The turn's answer is the last reply, even an aborted one, with the step that produced it.
+    const [, , last] = h.backend.to("/steps");
+    assert.deepEqual(h.backend.to("/end")[0]!.body, {
+      turn_output: "answer",
+      step_uuid: last!.body.step_uuid,
+    });
+  } finally {
+    await h.close();
+  }
+});
+
+test("each prompt ends its own turn; an interrupted turn without a reply ends without an answer", async () => {
+  const h = await harness();
+  try {
+    await h.start();
+    for (const [prompt, reply] of [["first", "one"], ["second", "two"]] as const) {
+      await h.prompt(prompt);
+      await h.emit("context_with_system", { messages: [{ role: "user", content: prompt, timestamp: 1 }] });
+      await h.emit("before_provider_request", { payload: {} });
+      await h.emit("message_end", answer("stop", { content: [{ type: "text", text: reply }] }));
+      await h.emit("agent_settled");
+    }
+    await h.prompt("third");
+    await h.emit("context_with_system", { messages: [{ role: "user", content: "third", timestamp: 1 }] });
+    await h.emit("session_shutdown", { reason: "quit" });
+
+    const steps = h.backend.to("/steps").map((call) => call.body.step_uuid);
+    assert.deepEqual(
+      h.backend.to("/end").map((call) => [call.path, call.body]),
+      [
+        ["/exec/traces/trace-1/turns/turn-1/end", { turn_output: "one", step_uuid: steps[0] }],
+        ["/exec/traces/trace-2/turns/turn-2/end", { turn_output: "two", step_uuid: steps[1] }],
+        ["/exec/traces/trace-3/turns/turn-3/end", { turn_output: null, step_uuid: null }],
+      ],
+    );
+    assert.equal(h.backend.to("/finalize").at(-1)!.body.outcome.reason, "SessionClosed");
+    assert.equal(h.backend.to("/exec/log-fields").length, 0);
   } finally {
     await h.close();
   }
@@ -343,7 +387,7 @@ test("subagent processes open a child trace under the parent turn and restore th
     assert.equal(existsSync(child.handleFile), false);
     assert.equal(process.env.SOVARA_PI_PARENT, parentValue);
     assert.equal(h.backend.to("/exec/traces").length, 0);
-    assert.equal(h.backend.to("/exec/log-fields")[0]!.body.payload.trace_id, "trace-1");
+    assert.equal(h.backend.to("/end")[0]!.path, "/exec/traces/trace-1/turns/turn-1/end");
   } finally {
     await h.close();
     await rm(parentDir, { recursive: true, force: true });
@@ -416,7 +460,7 @@ test("compaction records one summary step from the summarized messages", async (
   }
 });
 
-test("a standalone failed summary closes its own recording without touching trace output", async () => {
+test("a standalone failed summary ends its own turn without an answer and closes its recording", async () => {
   const h = await harness();
   try {
     await h.start();
@@ -428,6 +472,7 @@ test("a standalone failed summary closes its own recording without touching trac
     const [summary] = h.backend.to("/steps/record");
     assert.deepEqual(summary!.body.outcome.error, { type: "SummaryFailed", message: "too long" });
     assert.equal(h.backend.to("/turns")[0]!.body.turn_input, "Compaction failed");
+    assert.deepEqual(h.backend.to("/end")[0]!.body, { turn_output: null, step_uuid: null });
     assert.equal(h.backend.calls.at(-1)!.path, "/exec/traces/trace-1/complete");
     assert.equal(h.backend.to("/exec/log-fields").length, 0);
     await h.prompt();

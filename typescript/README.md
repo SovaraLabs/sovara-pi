@@ -43,6 +43,8 @@ Pi records to the server you signed in to with `sovara login`. To use another se
 { "projectName": "my-project" }
 ```
 
+Each prompt is one turn of the session’s trace and ends with Pi’s final reply, linked to the model call that wrote it.
+
 Subagents that Pi starts are recorded as child traces of the turn that started them. Parent and subagent must use the same `@sovara/pi` version.
 
 To uninstall:

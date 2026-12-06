@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Record each prompt's final reply as its turn's output, linked to the model call that produced it, so judges can evaluate every turn. Pi no longer overwrites the trace's input and output with the latest prompt and reply. Requires `@sovara/sdk` 0.13 and a Sovara server that records turn ends; older servers keep the steps but not the reply.
 - Move the extension into its own repository and record through `@sovara/sdk`: model calls, tools and MCP calls, and compaction and branch summaries become typed steps, and lessons are applied to the model step that received them.
 - Require Node.js 24.22.1 or newer and a compatible Sovara server.
 - Pass subagents a recording handle through an owner-only file that is removed when the turn ends, not through the environment; a parent and subagent on different extension versions are rejected with an update message.
