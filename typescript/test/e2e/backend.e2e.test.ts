@@ -115,6 +115,16 @@ test.skipIf(!available)(
         messages.map((message: any) => message.content[0].text),
         ["First turn", "<lessons>Prefer small diffs.</lessons>"],
       );
+      // Each turn ends with Pi's answer and the model step that gave it. Servers before
+      // turn ends (0.24) have no `turns` here.
+      if (recording.turns)
+        assert.deepEqual(
+          recording.turns.map((turn: any) => [turn.turn_input, turn.turn_output, turn.turn_output_step_uuid]),
+          [
+            ["First turn", "Synthetic answer", recording.steps[0].step_uuid],
+            ["Second turn", "Retried answer", recording.steps[3].step_uuid],
+          ],
+        );
       const applied = recording.lesson_retrievals
         .filter((row: any) => row.applied_lessons.length)
         .map((row: any) => row.step_uuid);

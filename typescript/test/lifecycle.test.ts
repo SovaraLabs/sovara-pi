@@ -4,7 +4,6 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import * as sovara from "@sovara/sdk";
 import { test } from "vitest";
 import extension from "../src/index.ts";
 import { fixtureServer } from "./helpers.ts";
@@ -224,7 +223,7 @@ test("a turn records the model call, its lessons, a tool, and the trace's latest
   }
 });
 
-test.skipIf(!("endTurn" in sovara))("a turn ends with the agent's answer and the step that gave it", async () => {
+test("a turn ends with the agent's answer and the step that gave it", async () => {
   const h = await harness();
   try {
     await h.start();

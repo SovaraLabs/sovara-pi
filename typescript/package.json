@@ -36,7 +36,7 @@
     "prepublishOnly": "npm run check"
   },
   "dependencies": {
-    "@sovara/sdk": ">=0.10.0 <0.14.0"
+    "@sovara/sdk": ">=0.13.0 <0.14.0"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.2.0 <2"

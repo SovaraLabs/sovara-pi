@@ -1,8 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import * as sovara from "@sovara/sdk";
 import {
   closeRecording,
+  endTurn,
   exportRecording,
   getTraceId,
   openRecording,
@@ -22,14 +22,6 @@ import type { Config } from "./config.ts";
 import { bounded } from "./connection.ts";
 import { conversation, output, text } from "./convert.ts";
 import { cleanMessages, referenceMessage } from "./lessons.ts";
-
-/**
- * Ends the recording's turn with the agent's answer; @sovara/sdk 0.13 added it. With an older
- * SDK the server ends the turn when the recording closes, without the answer.
- */
-const endTurn = (sovara as {
-  endTurn?: (turnOutput?: string, options?: { step?: Step | string }) => Promise<void>;
-}).endTurn;
 
 export interface Model {
   id: string;
@@ -335,14 +327,17 @@ export class Recorder {
       await Promise.all(
         pending.map((step) => this.attemptExport(() => step.cancel(reason))),
       );
-      if (endTurn)
-        await this.attemptExport(() =>
-          resumeRecording(
-            handle,
-            () => endTurn(traceOutput || undefined, answerStep ? { step: answerStep } : {}),
-            { fetch: this.fetch },
-          ),
-        );
+      // The step is sent only with the answer it produced.
+      await this.attemptExport(() =>
+        resumeRecording(
+          handle,
+          () =>
+            traceOutput
+              ? endTurn(traceOutput, answerStep ? { step: answerStep } : {})
+              : endTurn(),
+          { fetch: this.fetch },
+        ),
+      );
       if (traceInput !== null) {
         const client = new SovaraClient({
           projectName: this.config.projectName,
