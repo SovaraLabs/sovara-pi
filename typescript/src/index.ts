@@ -208,11 +208,7 @@ export default function sovara(
       lastError = undefined;
       const prompt =
         event.messageType === "user" ? event.prompt : event.message.content;
-      recorder!.traceName = traceName(
-        ctx.sessionManager.getSessionName(),
-        ctx.sessionManager.getEntries(),
-        text(prompt),
-      );
+      recorder!.traceName = sessionTraceName(ctx, text(prompt));
       await recorder!.start(text(prompt), ctx.signal);
       connection = "connected";
       const handleFile = writeHandleFile(recorder!.handle!);
@@ -295,6 +291,10 @@ export default function sovara(
     await guarded(ctx, cleanup);
   });
 
+  /** Opening a recording renames its trace, so summaries' recordings send the name too. */
+  const sessionTraceName = (ctx: ExtensionContext, prompt = "") =>
+    traceName(ctx.sessionManager.getSessionName(), ctx.sessionManager.getEntries(), prompt);
+
   async function summary(
     name: string,
     outcome: Outcome,
@@ -308,16 +308,17 @@ export default function sovara(
     const signal = captured?.signal?.aborted
       ? AbortSignal.timeout(1000)
       : (captured?.signal ?? ctx.signal);
-    await guarded(ctx, () =>
-      active.summary(
+    await guarded(ctx, () => {
+      active.traceName = sessionTraceName(ctx);
+      return active.summary(
         name,
         captured?.messages ?? [],
         outcome,
         ctx.model,
         captured ? (Date.now() - captured.started) / 1000 : 0,
         signal,
-      ),
-    );
+      );
+    });
   }
   const succeeded = (entry: { summary: string; usage?: Usage }): Outcome => ({
     status: "success",

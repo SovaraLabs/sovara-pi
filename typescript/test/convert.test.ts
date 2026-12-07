@@ -143,4 +143,7 @@ test("a trace is named after the session, else its first user message, on one sh
   const long = traceName(undefined, [], "word ".repeat(40));
   assert.equal(long.length, 80);
   assert.ok(long.endsWith("…"));
+  const emoji = traceName(undefined, [], `${"a".repeat(78)}😀😀`);
+  assert.equal(emoji, `${"a".repeat(78)}😀😀`);
+  assert.equal(traceName(undefined, [], `${"a".repeat(78)}😀😀😀`), `${"a".repeat(78)}😀…`);
 });

@@ -78,11 +78,12 @@ export function traceName(
     sessionName ||
     (first && "content" in first ? text(first.content as string | readonly Part[]) : "") ||
     prompt;
-  const line = source.replace(/\s+/g, " ").trim();
-  if (!line) return "Pi session";
+  // Code points, so shortening never splits a surrogate pair.
+  const line = [...source.replace(/\s+/g, " ").trim()];
+  if (!line.length) return "Pi session";
   return line.length > TRACE_NAME_LENGTH
-    ? `${line.slice(0, TRACE_NAME_LENGTH - 1).trimEnd()}…`
-    : line;
+    ? `${line.slice(0, TRACE_NAME_LENGTH - 1).join("").trimEnd()}…`
+    : line.join("");
 }
 
 function toolOutput(content: readonly (TextContent | ImageContent)[]): JsonValue {

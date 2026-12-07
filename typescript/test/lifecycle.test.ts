@@ -111,6 +111,9 @@ async function harness(parent?: (url: string) => string) {
         JSON.stringify({ projectName }),
       );
     },
+    get entries() {
+      return entries;
+    },
     newSession() {
       entries = [];
       sessionId = "session-2";
@@ -445,12 +448,16 @@ test("a standalone failed summary closes its own recording without touching trac
       preparation: { messagesToSummarize: [], turnPrefixMessages: [] },
       signal: AbortSignal.abort(),
     });
+    h.entries.push({ type: "message", message: { role: "user", content: "Earlier task", timestamp: 1 } });
     await h.emit("session_compact_failed", { aborted: false, errorMessage: "too long" });
+    assert.equal(h.backend.to("/exec/traces")[0]!.body.name, "Earlier task");
     const [summary] = h.backend.to("/steps/record");
     assert.deepEqual(summary!.body.outcome.error, { type: "SummaryFailed", message: "too long" });
     assert.equal(h.backend.to("/turns")[0]!.body.turn_input, "Compaction failed");
     assert.equal(h.backend.calls.at(-1)!.path, "/exec/traces/trace-1/complete");
     assert.equal(h.backend.to("/exec/log-fields").length, 0);
+    // A turn without an answer ends without naming a step.
+    assert.deepEqual(h.backend.to("/end")[0]!.body, { turn_output: null, step_uuid: null });
     await h.prompt();
     const result = await h.emit("context_with_system", {
       messages: [{ role: "user", content: "task", timestamp: 1 }],
