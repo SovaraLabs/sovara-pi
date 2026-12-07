@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
   closeRecording,
+  endTurn,
   exportRecording,
   getTraceId,
   openRecording,
@@ -68,7 +69,11 @@ export class Recorder {
   private readonly exportErrors: unknown[] = [];
   private turnInput: string | null = null;
   private finalOutput = "";
+  /** The model step that produced `finalOutput`. */
+  private answerStep?: Step;
   private turnSignal?: AbortSignal;
+  /** The top-level trace's name, sent with every turn's recording. */
+  traceName = "Pi session";
 
   constructor(
     readonly config: Config,
@@ -105,6 +110,7 @@ export class Recorder {
     this.turnSignal = signal;
     this.turnInput = traceInput;
     this.finalOutput = "";
+    this.answerStep = undefined;
     this.prepared = undefined;
     const opening = this.parent
       ? openRecording({
@@ -114,7 +120,7 @@ export class Recorder {
         })
       : openRecording({
           projectName: this.config.projectName,
-          name: "Pi session",
+          name: this.traceName,
           traceId: `pi:${this.sessionId}`,
           url: this.config.execUrl,
           agentToken: this.config.agentToken,
@@ -213,6 +219,7 @@ export class Recorder {
   async endGeneration(message: AssistantMessage, signal?: AbortSignal): Promise<void> {
     this.finalOutput = text(message.content);
     const current = this.generation;
+    this.answerStep = current?.step;
     if (!current) return;
     this.generation = undefined;
     this.turnSignal = signal ?? this.turnSignal;
@@ -314,9 +321,22 @@ export class Recorder {
     this.turnSignal = undefined;
     const traceInput = this.turnInput;
     const traceOutput = this.finalOutput;
+    const answerStep = this.answerStep;
+    this.answerStep = undefined;
     const work = async () => {
       await Promise.all(
         pending.map((step) => this.attemptExport(() => step.cancel(reason))),
+      );
+      // The step is sent only with the answer it produced.
+      await this.attemptExport(() =>
+        resumeRecording(
+          handle,
+          () =>
+            traceOutput
+              ? endTurn(traceOutput, answerStep ? { step: answerStep } : {})
+              : endTurn(),
+          { fetch: this.fetch },
+        ),
       );
       if (traceInput !== null) {
         const client = new SovaraClient({

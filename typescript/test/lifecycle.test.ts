@@ -91,6 +91,7 @@ async function harness(parent?: (url: string) => string) {
     sessionManager: {
       getEntries: () => entries,
       getSessionId: () => sessionId,
+      getSessionName: () => undefined,
       getHeader: () => ({}),
     },
   };
@@ -109,6 +110,9 @@ async function harness(parent?: (url: string) => string) {
         join(cwd, ".pi", "sovara.json"),
         JSON.stringify({ projectName }),
       );
+    },
+    get entries() {
+      return entries;
     },
     newSession() {
       entries = [];
@@ -161,7 +165,7 @@ test("a turn records the model call, its lessons, a tool, and the trace's latest
     await h.prompt("Fix the build");
     const open = h.backend.to("/exec/traces")[0]!;
     assert.equal(open.body.trace_id, "pi:session-1");
-    assert.equal(open.body.name, "Pi session");
+    assert.equal(open.body.name, "Fix the build");
     assert.equal(open.headers["x-sovara-agent-token"], "agent-secret");
     assert.equal(h.backend.to("/turns")[0]!.body.turn_input, "Fix the build");
 
@@ -217,6 +221,26 @@ test("a turn records the model call, its lessons, a tool, and the trace's latest
     });
     assert.equal(h.backend.calls.at(-1)!.path, "/exec/traces/trace-1/complete");
     assert.equal(h.statuses.at(-1), "sovara: turn export acknowledged");
+  } finally {
+    await h.close();
+  }
+});
+
+test("a turn ends with the agent's answer and the step that gave it", async () => {
+  const h = await harness();
+  try {
+    await h.start();
+    await h.prompt("Fix the build");
+    await h.emit("context_with_system", { messages: [{ role: "user", content: "Fix the build", timestamp: 1 }] });
+    await h.emit("before_provider_request", { payload: {} });
+    await h.emit("message_end", answer());
+    await h.emit("agent_settled");
+
+    const [llm] = h.backend.to("/steps");
+    const [end] = h.backend.to("/turns/turn-1/end");
+    assert.deepEqual(end!.body, { turn_output: "answer", step_uuid: llm!.body.step_uuid });
+    const paths = h.backend.calls.map((call) => call.path);
+    assert.ok(paths.indexOf(end!.path) < paths.indexOf("/exec/traces/trace-1/complete"));
   } finally {
     await h.close();
   }
@@ -424,12 +448,16 @@ test("a standalone failed summary closes its own recording without touching trac
       preparation: { messagesToSummarize: [], turnPrefixMessages: [] },
       signal: AbortSignal.abort(),
     });
+    h.entries.push({ type: "message", message: { role: "user", content: "Earlier task", timestamp: 1 } });
     await h.emit("session_compact_failed", { aborted: false, errorMessage: "too long" });
+    assert.equal(h.backend.to("/exec/traces")[0]!.body.name, "Earlier task");
     const [summary] = h.backend.to("/steps/record");
     assert.deepEqual(summary!.body.outcome.error, { type: "SummaryFailed", message: "too long" });
     assert.equal(h.backend.to("/turns")[0]!.body.turn_input, "Compaction failed");
     assert.equal(h.backend.calls.at(-1)!.path, "/exec/traces/trace-1/complete");
     assert.equal(h.backend.to("/exec/log-fields").length, 0);
+    // A turn without an answer ends without naming a step.
+    assert.deepEqual(h.backend.to("/end")[0]!.body, { turn_output: null, step_uuid: null });
     await h.prompt();
     const result = await h.emit("context_with_system", {
       messages: [{ role: "user", content: "task", timestamp: 1 }],
@@ -516,7 +544,7 @@ test("a server down at session start is retried on later prompts without blockin
     // Once the server is back, the next prompt records without a reload.
     h.backend.down(false);
     await h.prompt("second");
-    assert.equal(h.backend.to("/exec/traces").at(-1)?.body.name, "Pi session");
+    assert.equal(h.backend.to("/exec/traces").at(-1)?.body.name, "second");
     assert.equal(h.backend.to("/turns").at(-1)?.body.turn_input, "second");
     await h.command("sovara");
     assert.match(h.notifications.at(-1)!, /Connection: connected/);

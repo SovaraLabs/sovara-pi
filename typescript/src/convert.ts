@@ -60,6 +60,32 @@ export function text(content: string | readonly Part[]): string {
     .join("\n");
 }
 
+const TRACE_NAME_LENGTH = 80;
+
+/**
+ * The trace's name: the Pi session's name, else its first user message, on one line and
+ * shortened. Every turn sends it, so it stays the same for the whole conversation.
+ */
+export function traceName(
+  sessionName: string | undefined,
+  entries: readonly { type: string; message?: AgentMessage }[],
+  prompt: string,
+): string {
+  const first = entries.find(
+    (entry) => entry.type === "message" && entry.message?.role === "user",
+  )?.message;
+  const source =
+    sessionName ||
+    (first && "content" in first ? text(first.content as string | readonly Part[]) : "") ||
+    prompt;
+  // Code points, so shortening never splits a surrogate pair.
+  const line = [...source.replace(/\s+/g, " ").trim()];
+  if (!line.length) return "Pi session";
+  return line.length > TRACE_NAME_LENGTH
+    ? `${line.slice(0, TRACE_NAME_LENGTH - 1).join("").trimEnd()}…`
+    : line.join("");
+}
+
 function toolOutput(content: readonly (TextContent | ImageContent)[]): JsonValue {
   return content.every((part) => part.type === "text")
     ? text(content)
