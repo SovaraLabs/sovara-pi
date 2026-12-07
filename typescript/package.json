@@ -1,6 +1,6 @@
 {
   "name": "@sovara/pi",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "Bring your team's domain knowledge into Pi and review agent sessions together with Sovara.",
   "type": "module",
   "license": "MIT",
